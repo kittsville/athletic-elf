@@ -195,13 +195,36 @@ class TestMcpTools(unittest.TestCase):
 
     def test_profile(self):
         out = self._with_athlete(tool_get_my_profile)
-        self.assertEqual(out["athlete_id"], 777)
+        self.assertEqual(out["athlete_id"], "777")
+        self.assertIsInstance(out["athlete_id"], str)
         self.assertEqual(out["name"], "Runs Fast")
         self.assertEqual(out["hub"], "North Hub")
 
+    def test_profile_preserves_large_strava_id_as_string(self):
+        large_id = 9007199254740993
+        with self.app.app_context():
+            db.session.add(
+                Athlete(
+                    athlete_id=large_id,
+                    firstname="Big",
+                    lastname="Int",
+                    access_token="at",
+                    refresh_token="rt",
+                    expires_at=9_999_999_999,
+                )
+            )
+            db.session.commit()
+            athlete = db.session.get(Athlete, large_id)
+            token = _current_athlete.set(athlete)
+            try:
+                out = tool_get_my_profile()
+            finally:
+                _current_athlete.reset(token)
+        self.assertEqual(out["athlete_id"], "9007199254740993")
+
     def test_recent_activities_newest_first_scoped_to_me(self):
         out = self._with_athlete(tool_get_my_recent_activities, limit=5)
-        self.assertEqual([r["activity_id"] for r in out], [1002, 1001])
+        self.assertEqual([r["activity_id"] for r in out], ["1002", "1001"])
         self.assertEqual(out[0]["sport_type"], "Ride")
 
     def test_points_breakdown(self):
@@ -237,7 +260,7 @@ class TestMcpTools(unittest.TestCase):
             )
             db.session.commit()
         out = self._with_athlete(tool_get_my_recent_activities, limit=100)
-        self.assertNotIn(9999, [r["activity_id"] for r in out])
+        self.assertNotIn("9999", [r["activity_id"] for r in out])
         self.assertEqual(len(out), 2)
 
     def test_points_breakdown_excludes_other_athletes(self):
@@ -292,7 +315,7 @@ class TestMcpTools(unittest.TestCase):
             db.session.add(Activity(activity_id=30001, athlete_id=777, start_date=None))
             db.session.commit()
         out = self._with_athlete(tool_get_my_recent_activities, limit=10)
-        self.assertNotIn(30001, [r["activity_id"] for r in out])
+        self.assertNotIn("30001", [r["activity_id"] for r in out])
 
     def test_competition_schedule(self):
         out = self._with_athlete(tool_get_competition_schedule)

@@ -5,6 +5,7 @@ import secrets
 from flask import Blueprint, abort, current_app, jsonify, request
 
 from ..extensions import db
+from ..utils import parse_strava_id
 from ..models import (
     AUDIT_TYPE_WEBHOOK_ACTIVITY_CREATE,
     AUDIT_TYPE_WEBHOOK_ACTIVITY_DELETE,
@@ -62,18 +63,20 @@ def webhook_post(webhook_verify_token: str):
     current_app.logger.debug("Strava webhook POST received")
 
     body = request.json or {}
-    owner_id = body.get("owner_id")
+    raw_owner_id = body.get("owner_id")
 
     if body.get("object_type") == "athlete" and body.get("aspect_type") == "update":
         updates = body.get("updates") or {}
         if updates.get("authorized") == "false":
-            Athlete.query.filter_by(athlete_id=body["object_id"]).delete()
+            athlete_id = parse_strava_id(body["object_id"])
+            Athlete.query.filter_by(athlete_id=athlete_id).delete()
             db.session.commit()
             return "EVENT_RECEIVED", 200
 
     if body.get("object_type") == "activity":
-        activity_id = body["object_id"]
+        activity_id = parse_strava_id(body["object_id"])
         aspect_type = body.get("aspect_type")
+        owner_id = parse_strava_id(raw_owner_id) if raw_owner_id is not None else None
 
         current_app.logger.info(
             "Strava webhook %s for activity %s by athlete %s",
@@ -94,16 +97,20 @@ def webhook_post(webhook_verify_token: str):
                         audit_type=AUDIT_TYPE_WEBHOOK_ACTIVITY_CREATE,
                         source="strava",
                         target=str(activity_id),
-                        context={"athlete_id": int(owner_id)},
+                        context={"athlete_id": owner_id},
                     )
                 )
                 db.session.commit()
         elif aspect_type == "delete":
             existing = Activity.query.filter_by(activity_id=activity_id).first()
             athlete_for_audit = (
-                int(owner_id)
+                owner_id
                 if owner_id is not None
-                else (int(existing.athlete_id) if existing is not None else None)
+                else (
+                    parse_strava_id(existing.athlete_id)
+                    if existing is not None
+                    else None
+                )
             )
             Activity.query.filter_by(activity_id=activity_id).delete()
             if athlete_for_audit is not None:
@@ -129,7 +136,7 @@ def webhook_post(webhook_verify_token: str):
                         audit_type=AUDIT_TYPE_WEBHOOK_ACTIVITY_UPDATE,
                         source="strava",
                         target=str(activity_id),
-                        context={"athlete_id": int(row.athlete_id)},
+                        context={"athlete_id": parse_strava_id(row.athlete_id)},
                     )
                 )
                 db.session.commit()

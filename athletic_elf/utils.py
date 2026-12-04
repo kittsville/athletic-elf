@@ -41,6 +41,25 @@ def banned_strava_id_hash(strava_id: int) -> str:
     return hashlib.sha256(str(int(strava_id)).encode("utf-8")).hexdigest()
 
 
+def parse_strava_id(value: object) -> int:
+    """Coerce a Strava athlete/activity id (API ``id``, ``id_str``, or webhook field)."""
+    if isinstance(value, bool):
+        raise ValueError("invalid Strava id")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise ValueError("empty Strava id")
+        return int(text, 10)
+    raise TypeError(f"unsupported Strava id type: {type(value).__name__}")
+
+
+def strava_id_for_json(value: int | str) -> str:
+    """String id for JSON tool responses (avoids JavaScript Number precision loss)."""
+    return str(parse_strava_id(value))
+
+
 def athlete_hub_department_complete(hub: str | None, department: str | None) -> bool:
     h = (hub or "").strip()
     d = (department or "").strip()

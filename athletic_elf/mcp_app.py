@@ -33,7 +33,7 @@ from .competition_periods import period_specs_for_config
 from .leaderboard import LEADERBOARD_SPECS
 from .models import Activity, Athlete
 from .session import hash_session_token
-from .utils import athlete_display_name
+from .utils import athlete_display_name, parse_strava_id, strava_id_for_json
 
 _current_athlete: contextvars.ContextVar[Athlete] = contextvars.ContextVar(
     "mcp_current_athlete"
@@ -44,7 +44,7 @@ def _athlete_activities_with_start_date() -> list[Activity]:
     a = _current_athlete.get()
     return (
         Activity.query.filter(
-            Activity.athlete_id == int(a.athlete_id),
+            Activity.athlete_id == parse_strava_id(a.athlete_id),
             Activity.start_date.isnot(None),
         )
         .order_by(Activity.start_date.desc())
@@ -53,10 +53,13 @@ def _athlete_activities_with_start_date() -> list[Activity]:
 
 
 def tool_get_my_profile() -> dict:
-    """Your athlete profile: name, hub, department, role flags."""
+    """Your athlete profile: name, hub, department, role flags.
+
+    ``athlete_id`` is a string so JavaScript MCP clients do not lose precision.
+    """
     a = _current_athlete.get()
     return {
-        "athlete_id": int(a.athlete_id),
+        "athlete_id": strava_id_for_json(a.athlete_id),
         "name": athlete_display_name(a.firstname or "", a.lastname or ""),
         "hub": (a.hub or "").strip() or None,
         "department": (a.department or "").strip() or None,
@@ -66,12 +69,15 @@ def tool_get_my_profile() -> dict:
 
 
 def tool_get_my_recent_activities(limit: int = 10) -> list[dict]:
-    """Your most recent scored activities (newest first). `limit` is clamped to 1..100."""
+    """Your most recent scored activities (newest first). `limit` is clamped to 1..100.
+
+    Each ``activity_id`` is a string (see ``get_my_profile`` re ``athlete_id``).
+    """
     a = _current_athlete.get()
     n = max(1, min(int(limit), 100))
     rows = (
         Activity.query.filter(
-            Activity.athlete_id == int(a.athlete_id),
+            Activity.athlete_id == parse_strava_id(a.athlete_id),
             Activity.start_date.isnot(None),
         )
         .order_by(Activity.start_date.desc())
@@ -80,7 +86,7 @@ def tool_get_my_recent_activities(limit: int = 10) -> list[dict]:
     )
     return [
         {
-            "activity_id": int(r.activity_id),
+            "activity_id": strava_id_for_json(r.activity_id),
             "sport_type": r.sport_type,
             "distance_m": float(r.distance) if r.distance is not None else None,
             "moving_time_s": int(r.moving_time) if r.moving_time is not None else None,

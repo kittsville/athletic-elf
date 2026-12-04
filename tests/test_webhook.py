@@ -98,6 +98,24 @@ class TestWebhookRoutes(unittest.TestCase):
             ).one()
             self.assertEqual(audit.context, {"athlete_id": 888001})
 
+    def test_post_accepts_string_object_and_owner_ids(self):
+        """Webhook payloads may send ids as strings (same as future id_str values)."""
+        large_id = 9007199254740993  # 2**53 + 1; unsafe as a JS Number
+        with self.app.app_context():
+            db.drop_all()
+            db.create_all()
+        body = {
+            "aspect_type": "create",
+            "object_type": "activity",
+            "object_id": str(large_id),
+            "owner_id": str(888_002),
+        }
+        r = self.client.post("/webhook/my-verify-secret", json=body)
+        self.assertEqual(r.status_code, 200)
+        with self.app.app_context():
+            row = Activity.query.filter_by(activity_id=large_id).one()
+            self.assertEqual(int(row.athlete_id), 888_002)
+
     def test_post_returns_404_for_wrong_path(self):
         r = self.client.post("/webhook/other", json={"object_type": "activity"})
         self.assertEqual(r.status_code, 404)
